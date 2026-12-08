@@ -1,0 +1,60 @@
+rules_version = '2';
+service firebase.storage {
+  match /b/{bucket}/o {
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function memberDoc() {
+      return firestore.get(/databases/(default)/documents/teamMembers/$(request.auth.uid)).data;
+    }
+
+    function isActiveMember() {
+      return isSignedIn()
+        && firestore.exists(/databases/(default)/documents/teamMembers/$(request.auth.uid))
+        && memberDoc().isActive == true;
+    }
+
+    function role() {
+      return isActiveMember() ? memberDoc().role : "none";
+    }
+
+    function isAdmin() {
+      return role() in ["super_admin", "admin"];
+    }
+
+    function canAccessDriverDocs() {
+      return isAdmin() || (role() == "team_lead" && memberDoc().department in ["Operations", "Management"]);
+    }
+
+    // Team avatars
+    match /avatars/{userId}/{allPaths=**} {
+      allow read: if isActiveMember();
+      allow write: if isActiveMember() && (request.auth.uid == userId || isAdmin())
+        && request.resource.size < 5 * 1024 * 1024;
+    }
+
+    // Task attachments
+    match /task-attachments/{taskId}/{allPaths=**} {
+      allow read: if isActiveMember();
+      allow write: if isActiveMember() && request.resource.size < 20 * 1024 * 1024;
+    }
+
+    // Complaint attachments
+    match /complaint-attachments/{complaintId}/{allPaths=**} {
+      allow read: if isActiveMember();
+      allow write: if isActiveMember() && request.resource.size < 20 * 1024 * 1024;
+    }
+
+    // Sensitive driver documents (restricted)
+    match /driver-documents/{driverId}/{allPaths=**} {
+      allow read, write: if canAccessDriverDocs() && request.resource.size < 20 * 1024 * 1024;
+    }
+
+    // Centralized documents hub
+    match /hq-documents/{department}/{allPaths=**} {
+      allow read: if isActiveMember();
+      allow write: if isActiveMember() && request.resource.size < 30 * 1024 * 1024;
+    }
+  }
+}

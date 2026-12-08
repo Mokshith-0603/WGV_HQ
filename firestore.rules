@@ -1,0 +1,227 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function memberPath(uid) {
+      return /databases/$(database)/documents/teamMembers/$(uid);
+    }
+
+    function memberExists() {
+      return isSignedIn() && exists(memberPath(request.auth.uid));
+    }
+
+    function currentMember() {
+      return get(memberPath(request.auth.uid)).data;
+    }
+
+    function isActiveMember() {
+      return memberExists() && currentMember().isActive == true;
+    }
+
+    function role() {
+      return isActiveMember() ? currentMember().role : "none";
+    }
+
+    function myDepartment() {
+      return isActiveMember() ? currentMember().department : "";
+    }
+
+    function isSuperAdmin() {
+      return role() == "super_admin";
+    }
+
+    function isAdmin() {
+      return role() in ["super_admin", "admin"];
+    }
+
+    function isTeamLead() {
+      return role() in ["super_admin", "admin", "team_lead"];
+    }
+
+    function canViewDriverSensitive() {
+      return isAdmin() || (role() == "team_lead" && myDepartment() in ["Operations", "Management"]);
+    }
+
+    function authEmailLower() {
+      return isSignedIn() && request.auth.token.email is string
+        ? request.auth.token.email.lower()
+        : "";
+    }
+
+    function validInvitationForSelf() {
+      let invPath = /databases/$(database)/documents/invitations/$(authEmailLower());
+      return authEmailLower() != ""
+        && exists(invPath)
+        && get(invPath).data.status == "pending";
+    }
+
+    // Team Members
+    match /teamMembers/{memberId} {
+      allow read: if isActiveMember() || (isSignedIn() && request.auth.uid == memberId);
+
+      // Invite-only onboarding: user can create their own profile ONLY if an active pending invitation exists
+      // and role/department match the invitation. Super Admins & Admins can also pre-provision records.
+      allow create: if isSuperAdmin()
+        || (isAdmin() && request.resource.data.role != "super_admin")
+        || (
+          isSignedIn()
+          && request.auth.uid == memberId
+          && validInvitationForSelf()
+          && request.resource.data.email.lower() == authEmailLower()
+          && request.resource.data.role == get(/databases/$(database)/documents/invitations/$(authEmailLower())).data.role
+          && request.resource.data.department == get(/databases/$(database)/documents/invitations/$(authEmailLower())).data.department
+          && request.resource.data.isActive == true
+        );
+
+      allow update: if isSuperAdmin()
+        || (isAdmin() && resource.data.role != "super_admin" && request.resource.data.role != "super_admin")
+        || (
+          isActiveMember()
+          && request.auth.uid == memberId
+          && request.resource.data.diff(resource.data).affectedKeys()
+            .hasOnly(["name", "phone", "avatarUrl", "bio", "responsibilities", "updatedAt", "lastLoginAt"])
+        );
+
+      allow delete: if isSuperAdmin() || (isAdmin() && resource.data.role != "super_admin");
+    }
+
+    // Invitations (Admin-only onboarding)
+    match /invitations/{emailKey} {
+      allow read: if isAdmin() || (isSignedIn() && authEmailLower() == emailKey);
+      allow create, update: if isSuperAdmin()
+        || (isAdmin() && request.resource.data.role != "super_admin")
+        || (
+          isSignedIn()
+          && authEmailLower() == emailKey
+          && resource.data.status == "pending"
+          && request.resource.data.status == "accepted"
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(["status", "acceptedAt", "acceptedByUid"])
+        );
+      allow delete: if isAdmin();
+    }
+
+    // Departments
+    match /departments/{deptId} {
+      allow read: if isActiveMember();
+      allow write: if isAdmin();
+    }
+
+    // Tasks
+    match /tasks/{taskId} {
+      allow read: if isActiveMember();
+      allow create: if isTeamLead();
+      allow update: if isAdmin()
+        || (role() == "team_lead" && (resource.data.department == myDepartment() || request.resource.data.department == myDepartment()))
+        || (
+          isActiveMember()
+          && resource.data.assigneeIds is list
+          && resource.data.assigneeIds.hasAny([request.auth.uid])
+          && request.resource.data.diff(resource.data).affectedKeys()
+            .hasOnly(["status", "progress", "attachments", "history", "updatedAt", "completedAt"])
+        );
+      allow delete: if isAdmin() || (role() == "team_lead" && resource.data.createdBy == request.auth.uid);
+    }
+
+    // Task Comments
+    match /taskComments/{commentId} {
+      allow read: if isActiveMember();
+      allow create: if isActiveMember() && request.resource.data.authorId == request.auth.uid;
+      allow update, delete: if isAdmin() || (isActiveMember() && resource.data.authorId == request.auth.uid);
+    }
+
+    // Drivers
+    match /drivers/{driverId} {
+      allow read: if isActiveMember();
+      allow create, update: if isAdmin() || (role() == "team_lead" && myDepartment() in ["Operations", "Management"]);
+      allow delete: if isAdmin();
+
+      match /sensitive/{docId} {
+        allow read, write: if canViewDriverSensitive();
+      }
+    }
+
+    // Milestones
+    match /milestones/{milestoneId} {
+      allow read: if isActiveMember();
+      allow create, update: if isAdmin() || role() == "team_lead";
+      allow delete: if isAdmin();
+    }
+
+    // Complaints & Issues
+    match /complaints/{complaintId} {
+      allow read: if isActiveMember();
+      allow create: if isActiveMember();
+      allow update: if isAdmin()
+        || role() == "team_lead"
+        || (isActiveMember() && resource.data.assigneeId == request.auth.uid);
+      allow delete: if isAdmin();
+    }
+
+    // Announcements
+    match /announcements/{announcementId} {
+      allow read: if isActiveMember();
+      allow create, update: if isTeamLead()
+        || (
+          isActiveMember()
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(["readBy"])
+        );
+      allow delete: if isAdmin() || (role() == "team_lead" && resource.data.authorId == request.auth.uid);
+    }
+
+    // Meetings
+    match /meetings/{meetingId} {
+      allow read: if isActiveMember();
+      allow create: if isTeamLead();
+      allow update: if isTeamLead()
+        || (isActiveMember() && resource.data.participantIds is list && resource.data.participantIds.hasAny([request.auth.uid]));
+      allow delete: if isAdmin() || (role() == "team_lead" && resource.data.createdBy == request.auth.uid);
+    }
+
+    // Documents
+    match /documents/{documentId} {
+      allow read: if isActiveMember() && (
+        isAdmin()
+        || resource.data.accessLevel == "all"
+        || (resource.data.accessLevel == "leads_only" && isTeamLead())
+        || (resource.data.accessLevel == "department" && resource.data.department == myDepartment())
+        || resource.data.uploadedBy == request.auth.uid
+      );
+      allow create: if isActiveMember() && request.resource.data.uploadedBy == request.auth.uid;
+      allow update: if isAdmin() || (isActiveMember() && resource.data.uploadedBy == request.auth.uid);
+      allow delete: if isAdmin() || (isActiveMember() && resource.data.uploadedBy == request.auth.uid);
+    }
+
+    // Notifications
+    match /notifications/{notificationId} {
+      allow read: if isActiveMember() && (
+        resource.data.recipientId == request.auth.uid
+        || resource.data.recipientId == "all"
+        || (resource.data.department != null && resource.data.department == myDepartment())
+      );
+      allow create: if isActiveMember();
+      allow update: if isActiveMember() && (
+        resource.data.recipientId == request.auth.uid
+        || resource.data.recipientId == "all"
+        || (resource.data.department != null && resource.data.department == myDepartment())
+      );
+      allow delete: if isAdmin() || (isActiveMember() && resource.data.recipientId == request.auth.uid);
+    }
+
+    // Activity Logs (append-only, immutable)
+    match /activityLogs/{logId} {
+      allow read: if isActiveMember();
+      allow create: if isActiveMember() && request.resource.data.actorId == request.auth.uid;
+      allow update, delete: if false;
+    }
+
+    // System Settings
+    match /settings/{settingId} {
+      allow read: if isActiveMember();
+      allow write: if isSuperAdmin();
+    }
+  }
+}
