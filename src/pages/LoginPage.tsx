@@ -1,26 +1,19 @@
 import { useState } from "react";
-import { Navigate } from "react-router-dom";
-import { Car, KeyRound, Lock, Mail, ShieldCheck } from "lucide-react";
+import { Navigate, useNavigate } from "react-router-dom";
+import { Car, Lock, Mail, ShieldCheck } from "lucide-react";
 import { toast } from "sonner";
 import { useAuth } from "@/contexts/AuthContext";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input, Label } from "@/components/ui/input";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/primitives";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 
 export function LoginPage() {
-  const { member, loading, signIn, activateInvite, sendPasswordReset, authError } = useAuth();
+  const { member, loading, signIn, sendPasswordReset, authError } = useAuth();
+  const navigate = useNavigate();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [submitting, setSubmitting] = useState(false);
-
-  // Invite activation state
-  const [inviteEmail, setInviteEmail] = useState("");
-  const [inviteCode, setInviteCode] = useState("");
-  const [inviteName, setInviteName] = useState("");
-  const [invitePhone, setInvitePhone] = useState("");
-  const [invitePassword, setInvitePassword] = useState("");
 
   // Password reset dialog
   const [resetOpen, setResetOpen] = useState(false);
@@ -41,32 +34,9 @@ export function LoginPage() {
     try {
       await signIn(email, password);
       toast.success("Welcome back to WeGoVroom HQ.");
+      navigate("/", { replace: true });
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : "Failed to sign in.";
-      toast.error(msg);
-    } finally {
-      setSubmitting(false);
-    }
-  };
-
-  const handleActivate = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!inviteEmail.trim() || !inviteCode.trim() || invitePassword.length < 8) {
-      toast.error("Provide your invited email, invite code, and a password of at least 8 characters.");
-      return;
-    }
-    setSubmitting(true);
-    try {
-      await activateInvite({
-        email: inviteEmail,
-        inviteCode,
-        password: invitePassword,
-        name: inviteName,
-        phone: invitePhone,
-      });
-      toast.success("Invitation activated! Welcome to WeGoVroom HQ.");
-    } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : "Failed to activate invitation.";
       toast.error(msg);
     } finally {
       setSubmitting(false);
@@ -120,7 +90,7 @@ export function LoginPage() {
             Operations, drivers, tasks, and milestones in one workspace.
           </h1>
           <p className="text-sm leading-relaxed text-zinc-400">
-            Access is restricted to invited WeGoVroom team members. Public self-registration is disabled and every action is protected by role-based permissions.
+            Access is restricted to team members provisioned by an administrator. Public self-registration is disabled and every action is protected by role-based permissions.
           </p>
         </div>
 
@@ -143,8 +113,8 @@ export function LoginPage() {
 
           <Card className="border-border shadow-lg">
             <CardHeader>
-              <CardTitle className="text-xl">Staff Access</CardTitle>
-              <CardDescription>Sign in with your authorized account or activate an admin invite.</CardDescription>
+              <CardTitle className="text-xl">Admin & Staff Sign In</CardTitle>
+              <CardDescription>Sign in with your Admin or Staff account credentials.</CardDescription>
             </CardHeader>
             <CardContent>
               {authError && (
@@ -153,134 +123,60 @@ export function LoginPage() {
                 </div>
               )}
 
-              <Tabs defaultValue="signin">
-                <TabsList className="grid w-full grid-cols-2">
-                  <TabsTrigger value="signin">Sign In</TabsTrigger>
-                  <TabsTrigger value="activate">Activate Invite</TabsTrigger>
-                </TabsList>
+              <form onSubmit={handleLogin} className="space-y-4">
+                <div className="space-y-1.5">
+                  <Label htmlFor="login-email">Work Email</Label>
+                  <div className="relative">
+                    <Mail className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-muted-foreground" />
+                    <Input
+                      id="login-email"
+                      type="email"
+                      placeholder="name@wegovroom.com"
+                      className="pl-9"
+                      value={email}
+                      onChange={(e) => setEmail(e.target.value)}
+                      required
+                    />
+                  </div>
+                </div>
 
-                <TabsContent value="signin">
-                  <form onSubmit={handleLogin} className="space-y-4">
-                    <div className="space-y-1.5">
-                      <Label htmlFor="login-email">Work Email</Label>
-                      <div className="relative">
-                        <Mail className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-muted-foreground" />
-                        <Input
-                          id="login-email"
-                          type="email"
-                          placeholder="name@wegovroom.com"
-                          className="pl-9"
-                          value={email}
-                          onChange={(e) => setEmail(e.target.value)}
-                          required
-                        />
-                      </div>
-                    </div>
+                <div className="space-y-1.5">
+                  <div className="flex items-center justify-between">
+                    <Label htmlFor="login-password">Password</Label>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setResetEmail(email);
+                        setResetOpen(true);
+                      }}
+                      className="text-xs font-medium text-orange-500 hover:underline"
+                    >
+                      Forgot password?
+                    </button>
+                  </div>
+                  <div className="relative">
+                    <Lock className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-muted-foreground" />
+                    <Input
+                      id="login-password"
+                      type="password"
+                      placeholder="Enter your password"
+                      className="pl-9"
+                      value={password}
+                      onChange={(e) => setPassword(e.target.value)}
+                      required
+                    />
+                  </div>
+                </div>
 
-                    <div className="space-y-1.5">
-                      <div className="flex items-center justify-between">
-                        <Label htmlFor="login-password">Password</Label>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setResetEmail(email);
-                            setResetOpen(true);
-                          }}
-                          className="text-xs font-medium text-orange-500 hover:underline"
-                        >
-                          Forgot password?
-                        </button>
-                      </div>
-                      <div className="relative">
-                        <Lock className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-muted-foreground" />
-                        <Input
-                          id="login-password"
-                          type="password"
-                          placeholder="Enter your password"
-                          className="pl-9"
-                          value={password}
-                          onChange={(e) => setPassword(e.target.value)}
-                          required
-                        />
-                      </div>
-                    </div>
-
-                    <Button type="submit" className="w-full" disabled={submitting}>
-                      {submitting ? "Signing in..." : "Sign In to HQ"}
-                    </Button>
-                  </form>
-                </TabsContent>
-
-                <TabsContent value="activate">
-                  <form onSubmit={handleActivate} className="space-y-3.5">
-                    <div className="space-y-1.5">
-                      <Label htmlFor="inv-email">Invited Email</Label>
-                      <Input
-                        id="inv-email"
-                        type="email"
-                        placeholder="you@wegovroom.com"
-                        value={inviteEmail}
-                        onChange={(e) => setInviteEmail(e.target.value)}
-                        required
-                      />
-                    </div>
-                    <div className="space-y-1.5">
-                      <Label htmlFor="inv-code">Invite Code</Label>
-                      <div className="relative">
-                        <KeyRound className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-muted-foreground" />
-                        <Input
-                          id="inv-code"
-                          placeholder="WGV-XXXX"
-                          className="pl-9 font-mono uppercase"
-                          value={inviteCode}
-                          onChange={(e) => setInviteCode(e.target.value)}
-                          required
-                        />
-                      </div>
-                    </div>
-                    <div className="grid grid-cols-2 gap-3">
-                      <div className="space-y-1.5">
-                        <Label htmlFor="inv-name">Full Name (optional)</Label>
-                        <Input
-                          id="inv-name"
-                          placeholder="As invited"
-                          value={inviteName}
-                          onChange={(e) => setInviteName(e.target.value)}
-                        />
-                      </div>
-                      <div className="space-y-1.5">
-                        <Label htmlFor="inv-phone">Phone</Label>
-                        <Input
-                          id="inv-phone"
-                          placeholder="+91..."
-                          value={invitePhone}
-                          onChange={(e) => setInvitePhone(e.target.value)}
-                        />
-                      </div>
-                    </div>
-                    <div className="space-y-1.5">
-                      <Label htmlFor="inv-password">Create Password (min 8 chars)</Label>
-                      <Input
-                        id="inv-password"
-                        type="password"
-                        placeholder="Choose a strong password"
-                        value={invitePassword}
-                        onChange={(e) => setInvitePassword(e.target.value)}
-                        required
-                        minLength={8}
-                      />
-                    </div>
-                    <Button type="submit" className="w-full" disabled={submitting}>
-                      {submitting ? "Activating..." : "Activate Invite & Enter HQ"}
-                    </Button>
-                  </form>
-                </TabsContent>
-              </Tabs>
+                <Button type="submit" className="w-full" disabled={submitting}>
+                  {submitting ? "Signing in..." : "Sign In to HQ"}
+                </Button>
+              </form>
             </CardContent>
           </Card>
 
           <p className="text-center text-xs text-muted-foreground">
-            Need access? Ask a WeGoVroom Super Admin or Admin to generate an invite from Team Management.
+            Need access? Ask a WeGoVroom Super Admin or Admin to create your account in Team Management.
           </p>
         </div>
       </div>

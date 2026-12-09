@@ -8,7 +8,8 @@
     "build": "tsc -b && vite build",
     "lint": "eslint .",
     "preview": "vite preview",
-    "test": "vitest run"
+    "test": "vitest run",
+    "sync:analytics": "node scripts/sync-mobile-analytics.mjs"
   },
   "dependencies": {
     "@dnd-kit/core": "^6.3.1",

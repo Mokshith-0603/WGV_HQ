@@ -19,7 +19,7 @@ import { PageHeader } from "@/components/ui/shared";
 const PERMISSION_MATRIX = [
   { capability: "Dashboard & Assigned Tasks", super_admin: true, admin: true, team_lead: true, team_member: true },
   { capability: "Create & Assign Tasks", super_admin: true, admin: true, team_lead: true, team_member: false },
-  { capability: "Manage Team Members & Invites", super_admin: true, admin: true, team_lead: false, team_member: false },
+  { capability: "Manage Team Members & Access", super_admin: true, admin: true, team_lead: false, team_member: false },
   { capability: "View Sensitive Driver Documents", super_admin: true, admin: true, team_lead: "Ops/Mgmt", team_member: false },
   { capability: "Manage Milestones & Meetings", super_admin: true, admin: true, team_lead: true, team_member: false },
   { capability: "Reports & Analytics Exports", super_admin: true, admin: true, team_lead: true, team_member: false },
@@ -144,8 +144,8 @@ export function SettingsPage() {
               </div>
               <div className="flex items-center justify-between rounded-lg border border-border px-3.5 py-2.5">
                 <div>
-                  <p className="text-xs font-medium">Invite-Only Access Enforcement</p>
-                  <p className="text-[11px] text-muted-foreground">Public self-registration is blocked in Firestore rules.</p>
+                  <p className="text-xs font-medium">Admin-Provisioned Access Only</p>
+                  <p className="text-[11px] text-muted-foreground">Public self-registration is blocked; only admins can add user credentials.</p>
                 </div>
                 <Switch
                   checked={settings.requireTwoStepInvite}

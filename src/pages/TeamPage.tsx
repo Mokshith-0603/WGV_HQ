@@ -5,9 +5,11 @@ import {
   Copy,
   Edit,
   Eye,
+  EyeOff,
   Mail,
   Phone,
   Plus,
+  RefreshCw,
   Search,
   Shield,
   Trash2,
@@ -19,35 +21,40 @@ import {
 import { deleteDoc, doc, serverTimestamp, setDoc, updateDoc } from "firebase/firestore";
 import { getDownloadURL, ref, uploadBytes } from "firebase/storage";
 import { toast } from "sonner";
-import { db, storage } from "@/lib/firebase";
+import { createSecondaryAuthUser, db, storage } from "@/lib/firebase";
 import { useAuth } from "@/contexts/AuthContext";
 import { useFirestoreCollection } from "@/hooks/useFirestoreCollection";
 import { canManageTeamMember, isSuperAdmin } from "@/lib/rbac";
 import { logActivity } from "@/lib/audit";
-import { formatDate, generateShortCode, getInitials } from "@/lib/utils";
+import { formatDate, getInitials, toJsDate } from "@/lib/utils";
 import {
   DEPARTMENTS,
   ROLE_LABELS,
   type DepartmentName,
-  type Invitation,
   type Role,
   type Task,
   type TeamMember,
 } from "@/types";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Input, Label, Textarea } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { Avatar, AvatarFallback, AvatarImage, Skeleton, Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/primitives";
+import { Avatar, AvatarFallback, AvatarImage, Skeleton } from "@/components/ui/primitives";
 import { ConfirmDialog, EmptyState, PageHeader } from "@/components/ui/shared";
+
+function generateInitialPassword(length = 12): string {
+  const charset = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789!@#$%";
+  const bytes = new Uint32Array(length);
+  crypto.getRandomValues(bytes);
+  return Array.from(bytes, (b) => charset[b % charset.length]).join("");
+}
 
 export function TeamPage() {
   const { member: currentUser } = useAuth();
   const [searchParams, setSearchParams] = useSearchParams();
   const { data: members, loading } = useFirestoreCollection<TeamMember>("teamMembers", [], Boolean(currentUser));
-  const { data: invitations } = useFirestoreCollection<Invitation>("invitations", [], canManageTeamMember(currentUser));
   const { data: tasks } = useFirestoreCollection<Task>("tasks", [], Boolean(currentUser));
 
   const [search, setSearch] = useState("");
@@ -55,16 +62,24 @@ export function TeamPage() {
   const [statusFilter, setStatusFilter] = useState<string>("all");
   const [sortBy, setSortBy] = useState<"name" | "department" | "joiningDate">("name");
 
-  // Invite modal
-  const [inviteOpen, setInviteOpen] = useState(false);
-  const [invEmail, setInvEmail] = useState("");
-  const [invName, setInvName] = useState("");
-  const [invPhone, setInvPhone] = useState("");
-  const [invDept, setInvDept] = useState<DepartmentName>("Operations");
-  const [invDesig, setInvDesig] = useState("");
-  const [invRole, setInvRole] = useState<Role>("team_member");
-  const [savingInvite, setSavingInvite] = useState(false);
-  const [createdInvite, setCreatedInvite] = useState<{ email: string; code: string } | null>(null);
+  // Add member modal (Admin creates email + password credentials directly)
+  const [addOpen, setAddOpen] = useState(false);
+  const [newEmail, setNewEmail] = useState("");
+  const [newPassword, setNewPassword] = useState("");
+  const [showNewPassword, setShowNewPassword] = useState(false);
+  const [newName, setNewName] = useState("");
+  const [newPhone, setNewPhone] = useState("");
+  const [newDept, setNewDept] = useState<DepartmentName>("Operations");
+  const [newDesig, setNewDesig] = useState("");
+  const [newRole, setNewRole] = useState<Role>("team_member");
+  const [savingMember, setSavingMember] = useState(false);
+  const [createdCredentials, setCreatedCredentials] = useState<{
+    name: string;
+    email: string;
+    password: string;
+    role: Role;
+    department: DepartmentName;
+  } | null>(null);
 
   // Edit member modal
   const [editingMember, setEditingMember] = useState<TeamMember | null>(null);
@@ -91,7 +106,8 @@ export function TeamPage() {
 
   useEffect(() => {
     if (searchParams.get("new") === "1" && canManageTeamMember(currentUser)) {
-      setInviteOpen(true);
+      setCreatedCredentials(null);
+      setAddOpen(true);
       setSearchParams({}, { replace: true });
     }
   }, [searchParams, setSearchParams, currentUser]);
@@ -115,7 +131,11 @@ export function TeamPage() {
       })
       .sort((a, b) => {
         if (sortBy === "department") return a.department.localeCompare(b.department);
-        if (sortBy === "joiningDate") return (b.joiningDate || "").localeCompare(a.joiningDate || "");
+        if (sortBy === "joiningDate") {
+          const bTime = toJsDate(b.joiningDate)?.getTime() ?? 0;
+          const aTime = toJsDate(a.joiningDate)?.getTime() ?? 0;
+          return bTime - aTime;
+        }
         return a.name.localeCompare(b.name);
       });
   }, [members, search, deptFilter, statusFilter, sortBy]);
@@ -156,12 +176,20 @@ export function TeamPage() {
     }
   };
 
-  const handleCreateInvite = async (e: React.FormEvent) => {
+  const handleCreateMember = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!currentUser) return;
-    const emailLower = invEmail.trim().toLowerCase();
-    if (!emailLower || !invName.trim() || !invDesig.trim()) {
+    const emailLower = newEmail.trim().toLowerCase();
+    if (!emailLower || !newName.trim() || !newDesig.trim()) {
       toast.error("Name, work email, and designation are required.");
+      return;
+    }
+    if (newPassword.length < 8) {
+      toast.error("Password must be at least 8 characters.");
+      return;
+    }
+    if (newRole === "super_admin" && !isSuperAdmin(currentUser)) {
+      toast.error("Only a Super Admin can create another Super Admin.");
       return;
     }
     if (members.some((m) => m.email.toLowerCase() === emailLower)) {
@@ -169,41 +197,61 @@ export function TeamPage() {
       return;
     }
 
-    setSavingInvite(true);
+    setSavingMember(true);
     try {
-      const code = generateShortCode("WGV");
-      await setDoc(doc(db, "invitations", emailLower), {
+      const uid = await createSecondaryAuthUser(emailLower, newPassword);
+      const today = new Date().toISOString().slice(0, 10);
+
+      await setDoc(doc(db, "teamMembers", uid), {
+        uid,
+        name: newName.trim(),
         email: emailLower,
-        name: invName.trim(),
-        phone: invPhone.trim(),
-        department: invDept,
-        designation: invDesig.trim(),
-        role: invRole,
-        inviteCode: code,
-        status: "pending",
-        invitedBy: currentUser.uid,
-        invitedByName: currentUser.name,
+        phone: newPhone.trim(),
+        department: newDept,
+        designation: newDesig.trim(),
+        role: newRole,
+        joiningDate: today,
+        responsibilities: "",
+        avatarUrl: "",
+        bio: "",
+        isActive: true,
         createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
       });
+
       await logActivity({
         actor: currentUser,
         actionType: "create",
-        entityType: "invitation",
-        entityId: emailLower,
-        entityTitle: invName.trim(),
-        summary: `Invited ${invName.trim()} (${ROLE_LABELS[invRole]}) to ${invDept}`,
+        entityType: "teamMember",
+        entityId: uid,
+        entityTitle: newName.trim(),
+        summary: `Created account for ${newName.trim()} (${ROLE_LABELS[newRole]}) in ${newDept}`,
       });
-      setCreatedInvite({ email: emailLower, code });
-      toast.success("Invitation generated.");
-      setInvEmail("");
-      setInvName("");
-      setInvPhone("");
-      setInvDesig("");
-      setInvRole("team_member");
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Failed to create invitation.");
+
+      setCreatedCredentials({
+        name: newName.trim(),
+        email: emailLower,
+        password: newPassword,
+        role: newRole,
+        department: newDept,
+      });
+      toast.success("Team member account created.");
+      setNewEmail("");
+      setNewPassword("");
+      setNewName("");
+      setNewPhone("");
+      setNewDesig("");
+      setNewRole("team_member");
+      setShowNewPassword(false);
+    } catch (err: unknown) {
+      const code = (err as { code?: string })?.code;
+      if (code === "auth/email-already-in-use") {
+        toast.error("This email already exists in Firebase Authentication.");
+      } else {
+        toast.error(err instanceof Error ? err.message : "Failed to create team member.");
+      }
     } finally {
-      setSavingInvite(false);
+      setSavingMember(false);
     }
   };
 
@@ -288,48 +336,29 @@ export function TeamPage() {
     }
   };
 
-  const handleRevokeInvite = async (inv: Invitation) => {
-    try {
-      await deleteDoc(doc(db, "invitations", inv.id));
-      toast.success("Invitation revoked.");
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Could not revoke invite.");
-    }
-  };
-
   const memberTasks = (uid: string) => tasks.filter((t) => t.assigneeIds.includes(uid));
 
   return (
     <div className="space-y-6">
       <PageHeader
         title="Team Management"
-        description="Manage WeGoVroom internal staff, departments, roles, and pending invitations."
+        description="Manage WeGoVroom internal staff, departments, roles, and login credentials."
         actions={
           canManageTeamMember(currentUser) && (
             <Button
               onClick={() => {
-                setCreatedInvite(null);
-                setInviteOpen(true);
+                setCreatedCredentials(null);
+                setAddOpen(true);
               }}
             >
               <Plus className="h-4 w-4" />
-              Invite Member
+              Add Member
             </Button>
           )
         }
       />
 
-      <Tabs defaultValue="directory">
-        <TabsList>
-          <TabsTrigger value="directory">Directory ({members.length})</TabsTrigger>
-          {canManageTeamMember(currentUser) && (
-            <TabsTrigger value="invitations">
-              Invitations ({invitations.filter((i) => i.status === "pending").length} pending)
-            </TabsTrigger>
-          )}
-        </TabsList>
-
-        <TabsContent value="directory" className="space-y-4">
+      <div className="space-y-4">
           {/* Filters Bar */}
           <Card>
             <CardContent className="grid gap-3 p-4 sm:grid-cols-2 lg:grid-cols-4">
@@ -391,7 +420,7 @@ export function TeamPage() {
             <EmptyState
               icon={<Users className="h-5 w-5" />}
               title="No matching team members"
-              description="Adjust your filters or invite a new team member to join WeGoVroom HQ."
+              description="Adjust your filters or add a new team member to WeGoVroom HQ."
             />
           ) : (
             <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
@@ -488,118 +517,38 @@ export function TeamPage() {
               })}
             </div>
           )}
-        </TabsContent>
+      </div>
 
-        {canManageTeamMember(currentUser) && (
-          <TabsContent value="invitations">
-            <Card>
-              <CardHeader>
-                <CardTitle className="text-base">Staff Invitations</CardTitle>
-              </CardHeader>
-              <CardContent>
-                {invitations.length === 0 ? (
-                  <EmptyState
-                    title="No invitations sent"
-                    description="Invite team members to generate secure onboarding codes."
-                  />
-                ) : (
-                  <div className="overflow-x-auto">
-                    <table className="w-full text-sm">
-                      <thead>
-                        <tr className="border-b border-border text-left text-xs text-muted-foreground">
-                          <th className="py-2.5 pr-4 font-medium">Name & Email</th>
-                          <th className="py-2.5 pr-4 font-medium">Department</th>
-                          <th className="py-2.5 pr-4 font-medium">Role</th>
-                          <th className="py-2.5 pr-4 font-medium">Invite Code</th>
-                          <th className="py-2.5 pr-4 font-medium">Status</th>
-                          <th className="py-2.5 text-right font-medium">Actions</th>
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y divide-border">
-                        {invitations.map((inv) => (
-                          <tr key={inv.id}>
-                            <td className="py-3 pr-4">
-                              <p className="font-medium">{inv.name}</p>
-                              <p className="text-xs text-muted-foreground">{inv.email}</p>
-                            </td>
-                            <td className="py-3 pr-4 text-xs">
-                              {inv.department} · {inv.designation}
-                            </td>
-                            <td className="py-3 pr-4">
-                              <Badge variant="outline">{ROLE_LABELS[inv.role]}</Badge>
-                            </td>
-                            <td className="py-3 pr-4 font-mono text-xs font-semibold">{inv.inviteCode}</td>
-                            <td className="py-3 pr-4">
-                              <Badge variant={inv.status === "accepted" ? "success" : "orange"}>{inv.status}</Badge>
-                            </td>
-                            <td className="py-3 text-right">
-                              <div className="inline-flex gap-1">
-                                <Button
-                                  variant="ghost"
-                                  size="sm"
-                                  onClick={() => {
-                                    navigator.clipboard.writeText(
-                                      `WeGoVroom HQ Invite\nEmail: ${inv.email}\nInvite Code: ${inv.inviteCode}`
-                                    );
-                                    toast.success("Invite details copied.");
-                                  }}
-                                >
-                                  <Copy className="h-3.5 w-3.5" />
-                                </Button>
-                                {inv.status === "pending" && (
-                                  <Button
-                                    variant="ghost"
-                                    size="sm"
-                                    className="text-red-600"
-                                    onClick={() => handleRevokeInvite(inv)}
-                                  >
-                                    Revoke
-                                  </Button>
-                                )}
-                              </div>
-                            </td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
-                )}
-              </CardContent>
-            </Card>
-          </TabsContent>
-        )}
-      </Tabs>
-
-      {/* Invite Modal */}
-      <Dialog open={inviteOpen} onOpenChange={setInviteOpen}>
+      {/* Add Team Member Modal */}
+      <Dialog open={addOpen} onOpenChange={setAddOpen}>
         <DialogContent className="max-w-lg">
           <DialogHeader>
-            <DialogTitle>Invite Team Member</DialogTitle>
+            <DialogTitle>Add Team Member</DialogTitle>
             <DialogDescription>
-              Create a secure invite code. Only invited staff can activate accounts on WeGoVroom HQ.
+              Create login credentials and a staff profile. The user can sign in immediately with this email and password.
             </DialogDescription>
           </DialogHeader>
 
-          {createdInvite ? (
+          {createdCredentials ? (
             <div className="space-y-4 rounded-xl border border-orange-500/30 bg-orange-500/5 p-4">
               <div className="flex items-center gap-2 text-sm font-semibold text-orange-600">
                 <Check className="h-4 w-4" />
-                Invitation Ready
+                Account Created
               </div>
               <p className="text-xs text-muted-foreground">
-                Share these activation credentials with your teammate. They can open the login page and choose{" "}
-                <strong>Activate Invite</strong>.
+                Share these login credentials securely with <strong>{createdCredentials.name}</strong>. They can change their password later from their Profile page.
               </p>
               <div className="rounded-lg border border-border bg-card p-3 font-mono text-xs space-y-1">
-                <div>Email: {createdInvite.email}</div>
-                <div>Invite Code: {createdInvite.code}</div>
+                <div>Email: {createdCredentials.email}</div>
+                <div>Password: {createdCredentials.password}</div>
+                <div>Role: {ROLE_LABELS[createdCredentials.role]} · {createdCredentials.department}</div>
               </div>
               <DialogFooter>
                 <Button
                   variant="outline"
                   onClick={() => {
                     navigator.clipboard.writeText(
-                      `WeGoVroom HQ Invite\nEmail: ${createdInvite.email}\nInvite Code: ${createdInvite.code}`
+                      `WeGoVroom HQ Login Credentials\nEmail: ${createdCredentials.email}\nPassword: ${createdCredentials.password}`
                     );
                     toast.success("Copied to clipboard.");
                   }}
@@ -607,26 +556,62 @@ export function TeamPage() {
                   <Copy className="h-4 w-4" />
                   Copy Credentials
                 </Button>
-                <Button onClick={() => setInviteOpen(false)}>Done</Button>
+                <Button onClick={() => setAddOpen(false)}>Done</Button>
               </DialogFooter>
             </div>
           ) : (
-            <form onSubmit={handleCreateInvite} className="space-y-3.5">
+            <form onSubmit={handleCreateMember} className="space-y-3.5">
               <div className="grid gap-3 sm:grid-cols-2">
                 <div className="space-y-1.5">
                   <Label>Full Name</Label>
-                  <Input value={invName} onChange={(e) => setInvName(e.target.value)} placeholder="e.g. Neha Gupta" required />
+                  <Input value={newName} onChange={(e) => setNewName(e.target.value)} placeholder="e.g. Neha Gupta" required />
                 </div>
                 <div className="space-y-1.5">
                   <Label>Work Email</Label>
-                  <Input type="email" value={invEmail} onChange={(e) => setInvEmail(e.target.value)} placeholder="neha@wegovroom.com" required />
+                  <Input type="email" value={newEmail} onChange={(e) => setNewEmail(e.target.value)} placeholder="neha@wegovroom.com" required />
+                </div>
+              </div>
+
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between">
+                  <Label>Initial Password (min 8 chars)</Label>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setNewPassword(generateInitialPassword());
+                      setShowNewPassword(true);
+                    }}
+                    className="inline-flex items-center gap-1 text-xs font-medium text-orange-500 hover:underline"
+                  >
+                    <RefreshCw className="h-3 w-3" />
+                    Generate strong password
+                  </button>
+                </div>
+                <div className="relative">
+                  <Input
+                    type={showNewPassword ? "text" : "password"}
+                    value={newPassword}
+                    onChange={(e) => setNewPassword(e.target.value)}
+                    placeholder="Enter or generate a password"
+                    minLength={8}
+                    required
+                    className="pr-10 font-mono"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowNewPassword((prev) => !prev)}
+                    className="absolute right-2.5 top-2.5 text-muted-foreground hover:text-foreground"
+                    title={showNewPassword ? "Hide password" : "Show password"}
+                  >
+                    {showNewPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                  </button>
                 </div>
               </div>
 
               <div className="grid gap-3 sm:grid-cols-2">
                 <div className="space-y-1.5">
                   <Label>Department</Label>
-                  <Select value={invDept} onValueChange={(v: DepartmentName) => setInvDept(v)}>
+                  <Select value={newDept} onValueChange={(v: DepartmentName) => setNewDept(v)}>
                     <SelectTrigger>
                       <SelectValue />
                     </SelectTrigger>
@@ -641,7 +626,7 @@ export function TeamPage() {
                 </div>
                 <div className="space-y-1.5">
                   <Label>Role</Label>
-                  <Select value={invRole} onValueChange={(v: Role) => setInvRole(v)}>
+                  <Select value={newRole} onValueChange={(v: Role) => setNewRole(v)}>
                     <SelectTrigger>
                       <SelectValue />
                     </SelectTrigger>
@@ -658,20 +643,20 @@ export function TeamPage() {
               <div className="grid gap-3 sm:grid-cols-2">
                 <div className="space-y-1.5">
                   <Label>Designation</Label>
-                  <Input value={invDesig} onChange={(e) => setInvDesig(e.target.value)} placeholder="Operations Lead" required />
+                  <Input value={newDesig} onChange={(e) => setNewDesig(e.target.value)} placeholder="Operations Lead" required />
                 </div>
                 <div className="space-y-1.5">
                   <Label>Phone</Label>
-                  <Input value={invPhone} onChange={(e) => setInvPhone(e.target.value)} placeholder="+91 98..." />
+                  <Input value={newPhone} onChange={(e) => setNewPhone(e.target.value)} placeholder="+91 98..." />
                 </div>
               </div>
 
               <DialogFooter>
-                <Button type="button" variant="outline" onClick={() => setInviteOpen(false)}>
+                <Button type="button" variant="outline" onClick={() => setAddOpen(false)}>
                   Cancel
                 </Button>
-                <Button type="submit" disabled={savingInvite}>
-                  {savingInvite ? "Generating..." : "Generate Invite"}
+                <Button type="submit" disabled={savingMember}>
+                  {savingMember ? "Creating..." : "Create Member Account"}
                 </Button>
               </DialogFooter>
             </form>

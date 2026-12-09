@@ -1,0 +1,28 @@
+name: Sync WeGoVroom Mobile Analytics
+
+on:
+  schedule:
+    # Runs automatically every 30 minutes in the cloud
+    - cron: "*/30 * * * *"
+  workflow_dispatch:
+
+jobs:
+  sync-analytics:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Install firebase-admin
+        run: npm --prefix functions install --no-audit --no-fund
+
+      - name: Sync wegovroom-e77c2 metrics to WGV HQ
+        env:
+          HQ_SERVICE_ACCOUNT_JSON: ${{ secrets.HQ_SERVICE_ACCOUNT_JSON }}
+          MOBILE_SERVICE_ACCOUNT_JSON: ${{ secrets.MOBILE_SERVICE_ACCOUNT_JSON }}
+        run: node scripts/sync-mobile-analytics.mjs

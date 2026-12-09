@@ -1,11 +1,18 @@
 import { useEffect, useState } from "react";
-import { collection, onSnapshot, query, type QueryConstraint } from "firebase/firestore";
+import {
+  collection,
+  onSnapshot,
+  query,
+  type QueryCompositeFilterConstraint,
+  type QueryConstraint,
+} from "firebase/firestore";
 import { db } from "@/lib/firebase";
 
 export function useFirestoreCollection<T extends { id: string }>(
   collectionName: string,
-  constraints: QueryConstraint[] = [],
-  enabled = true
+  constraints: QueryConstraint[] | QueryCompositeFilterConstraint = [],
+  enabled = true,
+  queryKey = ""
 ) {
   const [data, setData] = useState<T[]>([]);
   const [loading, setLoading] = useState(true);
@@ -19,7 +26,11 @@ export function useFirestoreCollection<T extends { id: string }>(
 
     setLoading(true);
     const colRef = collection(db, collectionName);
-    const q = constraints.length > 0 ? query(colRef, ...constraints) : colRef;
+    const q = Array.isArray(constraints)
+      ? constraints.length > 0
+        ? query(colRef, ...constraints)
+        : colRef
+      : query(colRef, constraints);
 
     const unsubscribe = onSnapshot(
       q,
@@ -41,7 +52,7 @@ export function useFirestoreCollection<T extends { id: string }>(
 
     return () => unsubscribe();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [collectionName, enabled]);
+  }, [collectionName, enabled, queryKey]);
 
   return { data, loading, error };
 }

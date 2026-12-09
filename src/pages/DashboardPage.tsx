@@ -2,18 +2,26 @@ import { useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import {
   AlertTriangle,
+  BarChart3,
   CalendarDays,
   Car,
   CheckCircle2,
+  CheckSquare,
   ChevronRight,
   Clock,
   Flag,
+  FolderOpen,
+  History,
   Megaphone,
   Plus,
   RefreshCw,
+  Settings,
+  Smartphone,
   UserPlus,
   Users,
 } from "lucide-react";
+import { or, where } from "firebase/firestore";
+import { configuredMobileProjectId, isAppFirebaseConfigured } from "@/lib/appFirebase";
 import {
   Area,
   AreaChart,
@@ -35,13 +43,19 @@ import {
   canManageDrivers,
   canManageMilestones,
   canManageTeamMember,
+  canViewReports,
+  isAdminOrAbove,
 } from "@/lib/rbac";
 import { formatDate, formatRelativeTime, isTaskOverdue, toJsDate } from "@/lib/utils";
 import {
   DEPARTMENTS,
+  ROLE_LABELS,
   type ActivityLog,
+  type Announcement,
+  type AppAnalyticsSnapshot,
   type Complaint,
   type Driver,
+  type HQDocument,
   type Meeting,
   type Milestone,
   type Task,
@@ -65,7 +79,19 @@ export function DashboardPage() {
   const { data: milestones, loading: loadingMilestones } = useFirestoreCollection<Milestone>("milestones", [], enabled);
   const { data: complaints, loading: loadingComplaints } = useFirestoreCollection<Complaint>("complaints", [], enabled);
   const { data: meetings } = useFirestoreCollection<Meeting>("meetings", [], enabled);
+  const { data: announcements } = useFirestoreCollection<Announcement>("announcements", [], enabled);
+  const docConstraints = useMemo(() => {
+    if (!member || isAdminOrAbove(member)) return [];
+    return or(where("accessLevel", "==", "all"), where("uploadedBy", "==", member.uid));
+  }, [member]);
+  const { data: documents } = useFirestoreCollection<HQDocument>(
+    "documents",
+    docConstraints,
+    enabled,
+    member ? `${member.uid}:${member.role}` : ""
+  );
   const { data: activityLogs } = useFirestoreCollection<ActivityLog>("activityLogs", [], enabled);
+  const { data: appSnapshots } = useFirestoreCollection<AppAnalyticsSnapshot>("appAnalyticsSnapshots", [], enabled);
 
   const isLoading = loadingTeam || loadingDrivers || loadingTasks || loadingMilestones || loadingComplaints;
 
@@ -188,6 +214,128 @@ export function DashboardPage() {
       })
       .slice(0, 6);
   }, [activityLogs]);
+
+  const latestAnnouncements = useMemo(() => {
+    return [...announcements]
+      .sort((a, b) => {
+        if (a.pinned !== b.pinned) return a.pinned ? -1 : 1;
+        const ta = (a.createdAt as { seconds?: number })?.seconds ?? 0;
+        const tb = (b.createdAt as { seconds?: number })?.seconds ?? 0;
+        return tb - ta;
+      })
+      .slice(0, 3);
+  }, [announcements]);
+
+  const latestAppSnapshot = useMemo(() => {
+    if (appSnapshots.length === 0) return null;
+    return [...appSnapshots].sort((a, b) => (a.date || "").localeCompare(b.date || ""))[appSnapshots.length - 1];
+  }, [appSnapshots]);
+
+  const connectedModules = useMemo(() => {
+    const modules = [
+      {
+        title: "Team Management",
+        description: isAdminOrAbove(member) ? "Staff directory & credentials" : "Internal staff directory",
+        meta: `${stats.activeMembers} active`,
+        to: "/team",
+        icon: <Users className="h-4 w-4 text-orange-500" />,
+      },
+      {
+        title: "Task Management",
+        description: "Kanban, list & assignments",
+        meta: `${tasks.length} tasks`,
+        to: "/tasks",
+        icon: <CheckSquare className="h-4 w-4 text-orange-500" />,
+      },
+      {
+        title: "Driver Management",
+        description: "Fleet profiles & verification",
+        meta: `${drivers.length} drivers`,
+        to: "/drivers",
+        icon: <Car className="h-4 w-4 text-orange-500" />,
+      },
+      {
+        title: "Milestones",
+        description: "Roadmaps & release targets",
+        meta: `${milestones.length} milestones`,
+        to: "/milestones",
+        icon: <Flag className="h-4 w-4 text-orange-500" />,
+      },
+      {
+        title: "Complaints & Issues",
+        description: "Support & escalation tracker",
+        meta: `${stats.openComplaints} open`,
+        to: "/complaints",
+        icon: <AlertTriangle className="h-4 w-4 text-orange-500" />,
+      },
+      {
+        title: "Announcements",
+        description: "Company-wide notices",
+        meta: `${announcements.length} posts`,
+        to: "/announcements",
+        icon: <Megaphone className="h-4 w-4 text-orange-500" />,
+      },
+      {
+        title: "Meetings & Calendar",
+        description: "Schedules & action items",
+        meta: `${meetings.length} meetings`,
+        to: "/meetings",
+        icon: <CalendarDays className="h-4 w-4 text-orange-500" />,
+      },
+      {
+        title: "Documents Hub",
+        description: "Guides, specs & files",
+        meta: `${documents.length} files`,
+        to: "/documents",
+        icon: <FolderOpen className="h-4 w-4 text-orange-500" />,
+      },
+      ...(canViewReports(member)
+        ? [
+            {
+              title: "Reports & Analytics",
+              description: "Exports & performance metrics",
+              meta: "Insights",
+              to: "/reports",
+              icon: <BarChart3 className="h-4 w-4 text-orange-500" />,
+            },
+          ]
+        : []),
+      {
+        title: "WeGoVroom Analytics",
+        description: "Mobile app telemetry & GA4",
+        meta: latestAppSnapshot ? `${latestAppSnapshot.dau} DAU` : configuredMobileProjectId,
+        to: "/app-analytics",
+        icon: <Smartphone className="h-4 w-4 text-orange-500" />,
+      },
+      {
+        title: "Activity Logs",
+        description: "Immutable audit trail",
+        meta: `${activityLogs.length} events`,
+        to: "/activity-logs",
+        icon: <History className="h-4 w-4 text-orange-500" />,
+      },
+      {
+        title: "Settings & Access",
+        description: "Roles & portal configuration",
+        meta: member ? ROLE_LABELS[member.role] : "Config",
+        to: "/settings",
+        icon: <Settings className="h-4 w-4 text-orange-500" />,
+      },
+    ];
+    return modules;
+  }, [
+    member,
+    stats.activeMembers,
+    stats.openComplaints,
+    tasks.length,
+    drivers.length,
+    milestones.length,
+    announcements.length,
+    meetings.length,
+    documents.length,
+    activityLogs.length,
+    latestAppSnapshot,
+  ]);
 
   if (isLoading) {
     return (
@@ -429,7 +577,7 @@ export function DashboardPage() {
             {canManageTeamMember(member) && (
               <Button variant="outline" className="w-full justify-start" onClick={() => navigate("/team?new=1")}>
                 <UserPlus className="h-4 w-4" />
-                Invite Team Member
+                Add Team Member
               </Button>
             )}
             {canManageDrivers(member) && (
@@ -583,6 +731,120 @@ export function DashboardPage() {
           </CardContent>
         </Card>
       </div>
+
+      {/* Connected Modules & Latest Announcements */}
+      <div className="grid gap-5 lg:grid-cols-12">
+        <Card className="lg:col-span-8">
+          <CardHeader className="pb-3">
+            <div className="flex items-center justify-between">
+              <CardTitle className="text-base font-semibold">Connected HQ Modules</CardTitle>
+              <Badge variant="outline" className="text-[11px]">
+                {member ? ROLE_LABELS[member.role] : "Staff"} Access
+              </Badge>
+            </div>
+          </CardHeader>
+          <CardContent>
+            <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+              {connectedModules.map((mod) => (
+                <button
+                  key={mod.to}
+                  type="button"
+                  onClick={() => navigate(mod.to)}
+                  className="flex items-start gap-3 rounded-xl border border-border bg-card p-3 text-left transition-all hover:border-orange-500/50 hover:bg-muted/40"
+                >
+                  <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-orange-500/10">
+                    {mod.icon}
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center justify-between gap-2">
+                      <p className="truncate text-xs font-semibold">{mod.title}</p>
+                      <ChevronRight className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
+                    </div>
+                    <p className="mt-0.5 truncate text-[11px] text-muted-foreground">{mod.description}</p>
+                    <p className="mt-1 text-[11px] font-medium text-orange-600 dark:text-orange-400">{mod.meta}</p>
+                  </div>
+                </button>
+              ))}
+            </div>
+          </CardContent>
+        </Card>
+
+        <Card className="lg:col-span-4">
+          <CardHeader className="flex flex-row items-center justify-between pb-2">
+            <CardTitle className="text-base font-semibold">Latest Announcements</CardTitle>
+            <button
+              type="button"
+              onClick={() => navigate("/announcements")}
+              className="text-xs font-medium text-orange-500 hover:underline"
+            >
+              View all
+            </button>
+          </CardHeader>
+          <CardContent>
+            {latestAnnouncements.length === 0 ? (
+              <div className="py-8 text-center text-xs text-muted-foreground">
+                <p>No announcements posted yet.</p>
+                {canManageAnnouncements(member) && (
+                  <Button size="sm" variant="outline" className="mt-3" onClick={() => navigate("/announcements?new=1")}>
+                    Post Announcement
+                  </Button>
+                )}
+              </div>
+            ) : (
+              <div className="space-y-3">
+                {latestAnnouncements.map((item) => (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => navigate("/announcements")}
+                    className="w-full rounded-lg border border-border bg-muted/30 p-3 text-left transition-colors hover:bg-muted/60"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <p className="truncate text-xs font-semibold">{item.title}</p>
+                      {item.pinned && <Badge variant="orange" className="text-[10px]">Pinned</Badge>}
+                    </div>
+                    <p className="mt-1 line-clamp-2 text-[11px] text-muted-foreground">{item.description}</p>
+                    <p className="mt-1.5 text-[10px] text-muted-foreground">
+                      {item.authorName} · {item.department}
+                    </p>
+                  </button>
+                ))}
+              </div>
+            )}
+          </CardContent>
+        </Card>
+      </div>
+
+      {/* WeGoVroom Mobile App Analytics Summary */}
+      <Card
+        onClick={() => navigate("/app-analytics")}
+        className="cursor-pointer border-orange-500/30 transition-colors hover:border-orange-500"
+      >
+        <CardContent className="flex flex-col gap-4 p-5 sm:flex-row sm:items-center sm:justify-between">
+          <div className="flex items-start gap-3.5">
+            <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-orange-500 text-white">
+              <Smartphone className="h-5 w-5" />
+            </div>
+            <div>
+              <div className="flex flex-wrap items-center gap-2">
+                <h3 className="text-sm font-semibold">WeGoVroom App Analytics</h3>
+                <Badge variant={isAppFirebaseConfigured ? "success" : "orange"}>
+                  {isAppFirebaseConfigured ? `Linked: ${configuredMobileProjectId}` : configuredMobileProjectId}
+                </Badge>
+              </div>
+              <p className="mt-0.5 text-xs text-muted-foreground">
+                {latestAppSnapshot
+                  ? `Latest snapshot (${formatDate(latestAppSnapshot.date)}): ${latestAppSnapshot.dau} DAU · ${latestAppSnapshot.mau} MAU · ${latestAppSnapshot.totalTrips} trips (${latestAppSnapshot.completedTrips} completed)`
+                  : "View live app telemetry, Firebase / Google Analytics links, Looker Studio embeds, and ride snapshots."}
+              </p>
+            </div>
+          </div>
+          <Button variant="outline" size="sm" className="shrink-0">
+            Open App Analytics
+            <ChevronRight className="h-4 w-4" />
+          </Button>
+        </CardContent>
+      </Card>
     </div>
   );
 }

@@ -15,6 +15,7 @@ import { AnnouncementsPage } from "@/pages/AnnouncementsPage";
 import { MeetingsPage } from "@/pages/MeetingsPage";
 import { DocumentsPage } from "@/pages/DocumentsPage";
 import { ReportsPage } from "@/pages/ReportsPage";
+import { AppAnalyticsPage } from "@/pages/AppAnalyticsPage";
 import { ActivityLogsPage } from "@/pages/ActivityLogsPage";
 import { SettingsPage } from "@/pages/SettingsPage";
 import { ProfilePage } from "@/pages/ProfilePage";
@@ -45,6 +46,7 @@ export function App() {
                     </ProtectedRoute>
                   }
                 />
+                <Route path="/app-analytics" element={<AppAnalyticsPage />} />
                 <Route path="/activity-logs" element={<ActivityLogsPage />} />
                 <Route path="/settings" element={<SettingsPage />} />
                 <Route path="/profile" element={<ProfilePage />} />

@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Upload } from "lucide-react";
+import { KeyRound, Upload } from "lucide-react";
 import { doc, serverTimestamp, updateDoc } from "firebase/firestore";
 import { getDownloadURL, ref, uploadBytes } from "firebase/storage";
 import { toast } from "sonner";
@@ -16,7 +16,7 @@ import { Badge } from "@/components/ui/badge";
 import { PageHeader } from "@/components/ui/shared";
 
 export function ProfilePage() {
-  const { member } = useAuth();
+  const { member, changePassword } = useAuth();
   const [name, setName] = useState(member?.name ?? "");
   const [phone, setPhone] = useState(member?.phone ?? "");
   const [bio, setBio] = useState(member?.bio ?? "");
@@ -24,6 +24,11 @@ export function ProfilePage() {
   const [avatarUrl, setAvatarUrl] = useState(member?.avatarUrl ?? "");
   const [uploading, setUploading] = useState(false);
   const [saving, setSaving] = useState(false);
+
+  const [currentPassword, setCurrentPassword] = useState("");
+  const [newPassword, setNewPassword] = useState("");
+  const [confirmPassword, setConfirmPassword] = useState("");
+  const [updatingPassword, setUpdatingPassword] = useState(false);
 
   if (!member) return null;
 
@@ -80,6 +85,30 @@ export function ProfilePage() {
       toast.error(err instanceof Error ? err.message : "Failed to save profile.");
     } finally {
       setSaving(false);
+    }
+  };
+
+  const handleChangePassword = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (newPassword.length < 8) {
+      toast.error("New password must be at least 8 characters.");
+      return;
+    }
+    if (newPassword !== confirmPassword) {
+      toast.error("New password and confirmation do not match.");
+      return;
+    }
+    setUpdatingPassword(true);
+    try {
+      await changePassword(currentPassword, newPassword);
+      toast.success("Password updated successfully.");
+      setCurrentPassword("");
+      setNewPassword("");
+      setConfirmPassword("");
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Failed to update password.");
+    } finally {
+      setUpdatingPassword(false);
     }
   };
 
@@ -150,6 +179,59 @@ export function ProfilePage() {
               <Button type="submit" disabled={saving}>
                 {saving ? "Saving..." : "Save Profile"}
               </Button>
+            </form>
+          </CardContent>
+        </Card>
+
+        <Card className="lg:col-span-3">
+          <CardHeader>
+            <div className="flex items-center gap-2">
+              <KeyRound className="h-4 w-4 text-orange-500" />
+              <CardTitle>Change Password</CardTitle>
+            </div>
+            <CardDescription>
+              Update the password initially assigned to your account by an administrator.
+            </CardDescription>
+          </CardHeader>
+          <CardContent>
+            <form onSubmit={handleChangePassword} className="grid gap-4 sm:grid-cols-3">
+              <div className="space-y-1.5">
+                <Label htmlFor="current-password">Current Password</Label>
+                <Input
+                  id="current-password"
+                  type="password"
+                  value={currentPassword}
+                  onChange={(e) => setCurrentPassword(e.target.value)}
+                  required
+                />
+              </div>
+              <div className="space-y-1.5">
+                <Label htmlFor="new-password">New Password (min 8 chars)</Label>
+                <Input
+                  id="new-password"
+                  type="password"
+                  value={newPassword}
+                  onChange={(e) => setNewPassword(e.target.value)}
+                  minLength={8}
+                  required
+                />
+              </div>
+              <div className="space-y-1.5">
+                <Label htmlFor="confirm-password">Confirm New Password</Label>
+                <Input
+                  id="confirm-password"
+                  type="password"
+                  value={confirmPassword}
+                  onChange={(e) => setConfirmPassword(e.target.value)}
+                  minLength={8}
+                  required
+                />
+              </div>
+              <div className="sm:col-span-3">
+                <Button type="submit" variant="outline" disabled={updatingPassword}>
+                  {updatingPassword ? "Updating..." : "Update Password"}
+                </Button>
+              </div>
             </form>
           </CardContent>
         </Card>

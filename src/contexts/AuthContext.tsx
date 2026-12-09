@@ -2,15 +2,17 @@ import React, { createContext, useContext, useEffect, useState } from "react";
 import {
   onAuthStateChanged,
   signInWithEmailAndPassword,
-  createUserWithEmailAndPassword,
   signOut as firebaseSignOut,
   sendPasswordResetEmail,
+  EmailAuthProvider,
+  reauthenticateWithCredential,
+  updatePassword,
   type User,
 } from "firebase/auth";
-import { doc, getDoc, onSnapshot, serverTimestamp, setDoc, updateDoc } from "firebase/firestore";
+import { doc, getDoc, onSnapshot, serverTimestamp, updateDoc } from "firebase/firestore";
 import { auth, db, isFirebaseConfigured } from "@/lib/firebase";
 import { logActivity } from "@/lib/audit";
-import type { Invitation, TeamMember } from "@/types";
+import type { TeamMember } from "@/types";
 
 interface AuthContextValue {
   firebaseUser: User | null;
@@ -18,9 +20,9 @@ interface AuthContextValue {
   loading: boolean;
   authError: string | null;
   signIn: (email: string, password: string) => Promise<void>;
-  activateInvite: (params: { email: string; inviteCode: string; password: string; name?: string; phone?: string }) => Promise<void>;
   signOut: () => Promise<void>;
   sendPasswordReset: (email: string) => Promise<void>;
+  changePassword: (currentPassword: string, newPassword: string) => Promise<void>;
   clearAuthError: () => void;
 }
 
@@ -97,7 +99,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     const memberSnap = await getDoc(doc(db, "teamMembers", cred.user.uid));
     if (!memberSnap.exists()) {
       await firebaseSignOut(auth);
-      throw new Error("This account is not provisioned in WeGoVroom HQ. Activate an invitation first.");
+      throw new Error("This account is not provisioned in WeGoVroom HQ. Ask an administrator to create your account.");
     }
     const profile = memberSnap.data() as TeamMember;
     if (!profile.isActive) {
@@ -117,80 +119,6 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     });
   };
 
-  const activateInvite = async ({
-    email,
-    inviteCode,
-    password,
-    name,
-    phone,
-  }: {
-    email: string;
-    inviteCode: string;
-    password: string;
-    name?: string;
-    phone?: string;
-  }) => {
-    setAuthError(null);
-    const normalizedEmail = email.trim().toLowerCase();
-    const normalizedCode = inviteCode.trim().toUpperCase();
-
-    const cred = await createUserWithEmailAndPassword(auth, normalizedEmail, password);
-    try {
-      const inviteRef = doc(db, "invitations", normalizedEmail);
-      const inviteSnap = await getDoc(inviteRef);
-      if (!inviteSnap.exists()) {
-        throw new Error("No invitation found for this email address.");
-      }
-      const invite = inviteSnap.data() as Invitation;
-      if (invite.status !== "pending") {
-        throw new Error("This invitation has already been used or revoked.");
-      }
-      if (invite.inviteCode.toUpperCase() !== normalizedCode) {
-        throw new Error("Invalid invitation code.");
-      }
-
-      const finalName = name?.trim() || invite.name;
-      const finalPhone = phone?.trim() || invite.phone || "";
-      const today = new Date().toISOString().slice(0, 10);
-
-      await setDoc(doc(db, "teamMembers", cred.user.uid), {
-        uid: cred.user.uid,
-        name: finalName,
-        email: normalizedEmail,
-        phone: finalPhone,
-        department: invite.department,
-        designation: invite.designation,
-        role: invite.role,
-        joiningDate: today,
-        responsibilities: "",
-        avatarUrl: "",
-        bio: "",
-        isActive: true,
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
-        lastLoginAt: serverTimestamp(),
-      });
-
-      await updateDoc(inviteRef, {
-        status: "accepted",
-        acceptedAt: serverTimestamp(),
-        acceptedByUid: cred.user.uid,
-      });
-
-      await logActivity({
-        actor: { uid: cred.user.uid, name: finalName, role: invite.role },
-        actionType: "create",
-        entityType: "teamMember",
-        entityId: cred.user.uid,
-        entityTitle: finalName,
-        summary: `${finalName} activated their invite and joined ${invite.department}`,
-      });
-    } catch (err) {
-      await firebaseSignOut(auth).catch(() => {});
-      throw err;
-    }
-  };
-
   const signOut = async () => {
     await firebaseSignOut(auth);
     setMember(null);
@@ -198,6 +126,15 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const sendPasswordReset = async (email: string) => {
     await sendPasswordResetEmail(auth, email.trim());
+  };
+
+  const changePassword = async (currentPassword: string, newPassword: string) => {
+    if (!firebaseUser || !firebaseUser.email) {
+      throw new Error("No authenticated user session found.");
+    }
+    const credential = EmailAuthProvider.credential(firebaseUser.email, currentPassword);
+    await reauthenticateWithCredential(firebaseUser, credential);
+    await updatePassword(firebaseUser, newPassword);
   };
 
   return (
@@ -208,9 +145,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         loading,
         authError,
         signIn,
-        activateInvite,
         signOut,
         sendPasswordReset,
+        changePassword,
         clearAuthError: () => setAuthError(null),
       }}
     >

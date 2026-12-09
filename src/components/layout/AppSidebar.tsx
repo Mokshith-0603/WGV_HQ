@@ -12,6 +12,7 @@ import {
   BarChart3,
   History,
   Settings,
+  Smartphone,
   ChevronLeft,
   ChevronRight,
   X,
@@ -38,6 +39,7 @@ const NAV_ITEMS = [
   { label: "Meetings & Calendar", to: "/meetings", icon: CalendarDays },
   { label: "Documents", to: "/documents", icon: FolderOpen },
   { label: "Reports & Analytics", to: "/reports", icon: BarChart3, reportsOnly: true },
+  { label: "WeGoVroom Analytics", to: "/app-analytics", icon: Smartphone },
   { label: "Activity Logs", to: "/activity-logs", icon: History },
   { label: "Settings", to: "/settings", icon: Settings },
 ];

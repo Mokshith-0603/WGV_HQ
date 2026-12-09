@@ -324,7 +324,8 @@ export interface ActivityLog {
     | "meeting"
     | "document"
     | "settings"
-    | "invitation";
+    | "invitation"
+    | "appAnalytics";
   entityId: string;
   entityTitle: string;
   summary: string;
@@ -339,4 +340,34 @@ export interface SystemSettings {
   allowTeamLeadDriverAccess: boolean;
   updatedAt?: unknown;
   updatedBy?: string;
+}
+
+export interface AppAnalyticsConfig {
+  mobileProjectId: string;
+  firebaseAnalyticsUrl: string;
+  ga4Url: string;
+  embedUrl: string;
+  tripsCollection: string;
+  usersCollection: string;
+  driversCollection: string;
+  updatedAt?: unknown;
+  updatedBy?: string;
+}
+
+export interface AppAnalyticsSnapshot {
+  id: string;
+  date: string;
+  dau: number;
+  mau: number;
+  totalTrips: number;
+  completedTrips: number;
+  cancelledTrips: number;
+  activeRiders: number;
+  activeDrivers: number;
+  crashFreeRate: number;
+  avgRating: number;
+  notes?: string;
+  recordedBy: string;
+  recordedByName: string;
+  createdAt?: unknown;
 }

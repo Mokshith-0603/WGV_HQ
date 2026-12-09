@@ -13,7 +13,7 @@ import {
   Sun,
   User as UserIcon,
 } from "lucide-react";
-import { arrayUnion, doc, updateDoc, writeBatch } from "firebase/firestore";
+import { arrayUnion, doc, or, updateDoc, where, writeBatch } from "firebase/firestore";
 import { db } from "@/lib/firebase";
 import { useAuth } from "@/contexts/AuthContext";
 import { useTheme } from "@/contexts/ThemeContext";
@@ -43,7 +43,21 @@ export function TopNav({ onOpenMobileMenu }: TopNavProps) {
   const [searchTerm, setSearchTerm] = useState("");
   const [searchFocused, setSearchFocused] = useState(false);
 
-  const { data: notifications } = useFirestoreCollection<AppNotification>("notifications", [], Boolean(member));
+  const notifConstraints = useMemo(() => {
+    if (!member) return [];
+    return or(
+      where("recipientId", "==", member.uid),
+      where("recipientId", "==", "all"),
+      where("department", "==", member.department)
+    );
+  }, [member]);
+
+  const { data: notifications } = useFirestoreCollection<AppNotification>(
+    "notifications",
+    notifConstraints,
+    Boolean(member),
+    member ? `${member.uid}:${member.department}` : ""
+  );
   const { data: tasks } = useFirestoreCollection<Task>("tasks", [], Boolean(member));
   const { data: drivers } = useFirestoreCollection<Driver>("drivers", [], Boolean(member));
   const { data: teamMembers } = useFirestoreCollection<TeamMember>("teamMembers", [], Boolean(member));

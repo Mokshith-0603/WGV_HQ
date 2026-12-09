@@ -46,36 +46,14 @@ service cloud.firestore {
       return isAdmin() || (role() == "team_lead" && myDepartment() in ["Operations", "Management"]);
     }
 
-    function authEmailLower() {
-      return isSignedIn() && request.auth.token.email is string
-        ? request.auth.token.email.lower()
-        : "";
-    }
-
-    function validInvitationForSelf() {
-      let invPath = /databases/$(database)/documents/invitations/$(authEmailLower());
-      return authEmailLower() != ""
-        && exists(invPath)
-        && get(invPath).data.status == "pending";
-    }
-
     // Team Members
     match /teamMembers/{memberId} {
       allow read: if isActiveMember() || (isSignedIn() && request.auth.uid == memberId);
 
-      // Invite-only onboarding: user can create their own profile ONLY if an active pending invitation exists
-      // and role/department match the invitation. Super Admins & Admins can also pre-provision records.
+      // Admin-only provisioning: only Super Admins and Admins can create team member profiles.
+      // Public self-registration is completely disabled.
       allow create: if isSuperAdmin()
-        || (isAdmin() && request.resource.data.role != "super_admin")
-        || (
-          isSignedIn()
-          && request.auth.uid == memberId
-          && validInvitationForSelf()
-          && request.resource.data.email.lower() == authEmailLower()
-          && request.resource.data.role == get(/databases/$(database)/documents/invitations/$(authEmailLower())).data.role
-          && request.resource.data.department == get(/databases/$(database)/documents/invitations/$(authEmailLower())).data.department
-          && request.resource.data.isActive == true
-        );
+        || (isAdmin() && request.resource.data.role != "super_admin");
 
       allow update: if isSuperAdmin()
         || (isAdmin() && resource.data.role != "super_admin" && request.resource.data.role != "super_admin")
@@ -89,19 +67,9 @@ service cloud.firestore {
       allow delete: if isSuperAdmin() || (isAdmin() && resource.data.role != "super_admin");
     }
 
-    // Invitations (Admin-only onboarding)
+    // Invitations (Legacy / Admin-managed)
     match /invitations/{emailKey} {
-      allow read: if isAdmin() || (isSignedIn() && authEmailLower() == emailKey);
-      allow create, update: if isSuperAdmin()
-        || (isAdmin() && request.resource.data.role != "super_admin")
-        || (
-          isSignedIn()
-          && authEmailLower() == emailKey
-          && resource.data.status == "pending"
-          && request.resource.data.status == "accepted"
-          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(["status", "acceptedAt", "acceptedByUid"])
-        );
-      allow delete: if isAdmin();
+      allow read, write: if isAdmin();
     }
 
     // Departments
@@ -221,7 +189,13 @@ service cloud.firestore {
     // System Settings
     match /settings/{settingId} {
       allow read: if isActiveMember();
-      allow write: if isSuperAdmin();
+      allow write: if isSuperAdmin() || (settingId == "appAnalytics" && isAdmin());
+    }
+
+    // WeGoVroom App Analytics Snapshots
+    match /appAnalyticsSnapshots/{snapshotId} {
+      allow read: if isActiveMember();
+      allow write: if isAdmin();
     }
   }
 }
