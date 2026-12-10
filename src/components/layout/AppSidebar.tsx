@@ -68,9 +68,11 @@ export function AppSidebar({
       {/* Brand Header */}
       <div className={cn("flex h-16 items-center justify-between border-b border-zinc-800/80 px-4", collapsed && "justify-center px-2")}>
         <NavLink to="/" onClick={onCloseMobile} className="flex items-center gap-2.5 overflow-hidden">
-          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-orange-500 text-white shadow-sm">
-            <Car className="h-5 w-5" />
-          </div>
+          <img
+            src="/Logo%20(1).jpeg"
+            alt="WeGoVroom Logo"
+            className="h-9 w-9 shrink-0 rounded-lg bg-white object-cover shadow-sm"
+          />
           {!collapsed && (
             <div className="flex items-center gap-1.5 whitespace-nowrap">
               <span className="font-display text-base font-bold tracking-tight text-white">WeGoVroom</span>

@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { KeyRound, Upload } from "lucide-react";
+import { Eye, EyeOff, KeyRound, Upload } from "lucide-react";
 import { doc, serverTimestamp, updateDoc } from "firebase/firestore";
 import { getDownloadURL, ref, uploadBytes } from "firebase/storage";
 import { toast } from "sonner";
@@ -28,6 +28,7 @@ export function ProfilePage() {
   const [currentPassword, setCurrentPassword] = useState("");
   const [newPassword, setNewPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
+  const [showPwd, setShowPwd] = useState({ current: false, next: false, confirm: false });
   const [updatingPassword, setUpdatingPassword] = useState(false);
 
   if (!member) return null;
@@ -195,38 +196,56 @@ export function ProfilePage() {
           </CardHeader>
           <CardContent>
             <form onSubmit={handleChangePassword} className="grid gap-4 sm:grid-cols-3">
-              <div className="space-y-1.5">
-                <Label htmlFor="current-password">Current Password</Label>
-                <Input
-                  id="current-password"
-                  type="password"
-                  value={currentPassword}
-                  onChange={(e) => setCurrentPassword(e.target.value)}
-                  required
-                />
-              </div>
-              <div className="space-y-1.5">
-                <Label htmlFor="new-password">New Password (min 8 chars)</Label>
-                <Input
-                  id="new-password"
-                  type="password"
-                  value={newPassword}
-                  onChange={(e) => setNewPassword(e.target.value)}
-                  minLength={8}
-                  required
-                />
-              </div>
-              <div className="space-y-1.5">
-                <Label htmlFor="confirm-password">Confirm New Password</Label>
-                <Input
-                  id="confirm-password"
-                  type="password"
-                  value={confirmPassword}
-                  onChange={(e) => setConfirmPassword(e.target.value)}
-                  minLength={8}
-                  required
-                />
-              </div>
+              {[
+                {
+                  id: "current-password",
+                  key: "current" as const,
+                  label: "Current Password",
+                  value: currentPassword,
+                  onChange: setCurrentPassword,
+                  minLength: undefined,
+                },
+                {
+                  id: "new-password",
+                  key: "next" as const,
+                  label: "New Password (min 8 chars)",
+                  value: newPassword,
+                  onChange: setNewPassword,
+                  minLength: 8,
+                },
+                {
+                  id: "confirm-password",
+                  key: "confirm" as const,
+                  label: "Confirm New Password",
+                  value: confirmPassword,
+                  onChange: setConfirmPassword,
+                  minLength: 8,
+                },
+              ].map((field) => (
+                <div key={field.id} className="space-y-1.5">
+                  <Label htmlFor={field.id}>{field.label}</Label>
+                  <div className="relative">
+                    <Input
+                      id={field.id}
+                      type={showPwd[field.key] ? "text" : "password"}
+                      value={field.value}
+                      onChange={(e) => field.onChange(e.target.value)}
+                      minLength={field.minLength}
+                      className="pr-10"
+                      required
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowPwd((prev) => ({ ...prev, [field.key]: !prev[field.key] }))}
+                      className="absolute right-2.5 top-2.5 text-muted-foreground hover:text-foreground"
+                      aria-label={showPwd[field.key] ? `Hide ${field.label}` : `Show ${field.label}`}
+                      title={showPwd[field.key] ? "Hide password" : "Show password"}
+                    >
+                      {showPwd[field.key] ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                    </button>
+                  </div>
+                </div>
+              ))}
               <div className="sm:col-span-3">
                 <Button type="submit" variant="outline" disabled={updatingPassword}>
                   {updatingPassword ? "Updating..." : "Update Password"}

@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Navigate, useNavigate } from "react-router-dom";
-import { Car, Lock, Mail, ShieldCheck } from "lucide-react";
+import { Eye, EyeOff, Lock, Mail, ShieldCheck } from "lucide-react";
 import { toast } from "sonner";
 import { useAuth } from "@/contexts/AuthContext";
 import { Button } from "@/components/ui/button";
@@ -13,6 +13,7 @@ export function LoginPage() {
   const navigate = useNavigate();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
   const [submitting, setSubmitting] = useState(false);
 
   // Password reset dialog
@@ -70,9 +71,11 @@ export function LoginPage() {
           className="pointer-events-none absolute -bottom-24 -left-24 h-80 w-80 rounded-full bg-orange-500/25 blur-3xl"
         />
         <div className="relative z-10 flex items-center gap-3">
-          <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-orange-500 text-white">
-            <Car className="h-5 w-5" />
-          </div>
+          <img
+            src="/Logo%20(1).jpeg"
+            alt="WeGoVroom Logo"
+            className="h-10 w-10 rounded-xl bg-white object-cover shadow-md"
+          />
           <div className="flex items-center gap-2">
             <span className="font-display text-xl font-bold tracking-tight">WeGoVroom</span>
             <span className="rounded bg-orange-500 px-2 py-0.5 text-xs font-bold uppercase tracking-wider text-white">
@@ -104,9 +107,11 @@ export function LoginPage() {
       <div className="flex items-center justify-center p-6 sm:p-10">
         <div className="w-full max-w-md space-y-6">
           <div className="flex items-center gap-2.5 lg:hidden">
-            <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-orange-500 text-white">
-              <Car className="h-5 w-5" />
-            </div>
+            <img
+              src="/Logo%20(1).jpeg"
+              alt="WeGoVroom Logo"
+              className="h-9 w-9 rounded-lg bg-white object-cover shadow-sm"
+            />
             <span className="font-display text-lg font-bold">WeGoVroom</span>
             <span className="rounded bg-orange-500 px-1.5 py-0.5 text-[10px] font-bold uppercase text-white">HQ</span>
           </div>
@@ -158,13 +163,22 @@ export function LoginPage() {
                     <Lock className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-muted-foreground" />
                     <Input
                       id="login-password"
-                      type="password"
+                      type={showPassword ? "text" : "password"}
                       placeholder="Enter your password"
-                      className="pl-9"
+                      className="pl-9 pr-10"
                       value={password}
                       onChange={(e) => setPassword(e.target.value)}
                       required
                     />
+                    <button
+                      type="button"
+                      onClick={() => setShowPassword((prev) => !prev)}
+                      className="absolute right-2.5 top-2.5 text-muted-foreground hover:text-foreground"
+                      aria-label={showPassword ? "Hide password" : "Show password"}
+                      title={showPassword ? "Hide password" : "Show password"}
+                    >
+                      {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                    </button>
                   </div>
                 </div>
 
